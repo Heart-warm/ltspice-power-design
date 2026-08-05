@@ -1,0 +1,71 @@
+* 开关级 LLC 谐振变换器 - 400V to 24V/100W
+* 行为级：SW 理想开关 + 体二极管 + Coss；真实 MOSFET 半桥拓扑验证
+* 2026-08-05 v2：死区 200ns -> 300ns（ZVS 迭代 1）
+
+.param VBUSDC=400 FSW=100k TSW={1/FSW} TDEAD=300n
+.param LRVAL=100u CRVAL=25.33n LMVAL=500u NPRINS=7.95
+.param LSVAL={LMVAL/(NPRINS*NPRINS)} RLOADVAL=57.6
+
+* ==== 输入 ====
+VIN VBUS 0 {VBUSDC}
+
+* ==== 半桥 Q1(高) / Q2(低) ====
+* 理想开关模型: Ron=10m, Roff=1Meg, Vt=5, Vh=1 (15V 驱动)
+.model MYSW SW(Ron=10m Roff=1Meg Vt=5 Vh=1)
+S1 VBUS SWN GATEH 0 MYSW
+S2 SWN 0 GATEL 0 MYSW
+
+* 体二极管（模拟 MOSFET 体二极管续流；方向 S->D，源极到漏极）
+.model DBD D(Is=1p Rs=10m N=1)
+D1 SWN VBUS DBD
+D2 0 SWN DBD
+
+* 输出电容（模拟 Coss，ZVS 死区充放电）
+C1 VBUS SWN 150p
+C2 SWN 0 150p
+
+* ==== 谐振网络 ====
+CRES SWN NCR {CRVAL} Rser=45m
+LR NCR PRI {LRVAL} Rser=80m
+
+* ==== 变压器（理想耦合，K=0.9995）====
+LPRI PRI 0 {LMVAL} Rser=140m
+LSEC SECA SECB {LSVAL} Rser=12m
+KMAIN LPRI LSEC 0.9995
+
+* ==== 次级全桥整流 ====
+* 正半周: SECA->D3->OUT, OUT->RLOAD->0->D6->SECB
+* 负半周: SECB->D4->OUT, OUT->RLOAD->0->D5->SECA
+.model DSEC D(Is=2u Rs=15m N=1.06 Eg=0.69)
+D3 SECA OUT DSEC
+D4 SECB OUT DSEC
+D5 0 SECA DSEC
+D6 0 SECB DSEC
+
+* ==== 输出滤波与负载 ====
+COUT OUT 0 220u Rser=18m
+RLOAD OUT 0 {RLOADVAL}
+
+* ==== 栅驱动（互补 50% + 死区，0/15V）====
+VGH GATEH 0 PULSE(0 15 0 20n 20n {TSW/2-TDEAD} {TSW})
+VGL GATEL 0 PULSE(0 15 {TSW/2} 20n 20n {TSW/2-TDEAD} {TSW})
+
+* ==== 仿真 ====
+.options reltol=0.003 abstol=20n vntol=20u trtol=7 method=gear gmin=1e-10
+.tran 0 8m 0 100n
+
+* ==== 稳态测量（7ms-8ms 窗口）====
+.meas TRAN VOUT_AVG AVG V(OUT) FROM=7m TO=8m
+.meas TRAN VOUT_PP PP V(OUT) FROM=7m TO=8m
+.meas TRAN IOUT_AVG AVG I(RLOAD) FROM=7m TO=8m
+.meas TRAN POUT_AVG AVG V(OUT)*I(RLOAD) FROM=7m TO=8m
+.meas TRAN IR_RMS RMS I(LR) FROM=7m TO=8m
+.meas TRAN IR_PK MAX I(LR) FROM=7m TO=8m
+.meas TRAN VCR_PK MAX V(NCR) FROM=7m TO=8m
+.meas TRAN VSW_PK MAX V(SWN) FROM=7m TO=8m
+* ZVS 检查: 死区内 SWN 被谐振电流拉向 VBUS/Q1 体二极管钳位
+.meas TRAN VSW_DEADEND_MIN MIN V(SWN) FROM=7.99985m TO=7.99997m
+.meas TRAN VSW_DEADEND_AVG AVG V(SWN) FROM=7.99985m TO=7.99997m
+* Q2 死区: SWN 应被拉至 0
+.meas TRAN VSW_Q2DEAD_MAX MAX V(SWN) FROM=7.9948m TO=7.99499m
+.end

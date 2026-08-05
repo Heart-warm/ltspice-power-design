@@ -1,0 +1,15 @@
+# 仿真产物（体积大、可再生成）
+*.raw
+*.op.raw
+*.log
+*.db
+*.net
+*.bak
+
+# Python
+__pycache__/
+*.pyc
+
+# 临时
+*.csv
+*.op
